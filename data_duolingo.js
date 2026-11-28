@@ -9742,7 +9742,6 @@ window.QUIZ_DUO_LIST.push({ lang: "italian", course: { id: "duo_it", title: "Duo
     {"t": "l'emergenza", "e": "emergency"},
     {"t": "entrambi", "e": "both (both of them)"},
     {"t": "fare male", "e": "to hurt"},
-    {"t": "la ginocchia", "e": "knees (feminine)"},
     {"t": "il ginocchio", "e": "knee"},
     {"t": "gonfio", "e": "swollen"},
     {"t": "la lingua", "e": "language / tongue"},

@@ -2696,6 +2696,10 @@ function refreshStoredWords(lang, arr){
   }
   return ch;
 }
+// Corrupt cards deleted from the data entirely — purged from stored climbs on
+// load (refreshStoredWords can only update words that still exist). Keys are
+// stripArticle(foldTxt(t)) of the removed entry.
+const DEAD_WORDS={ italian:['ginocchia'] };
 function migrateMastery(lang){
   const H=getHundred(lang);
   if(H.list.length && refreshStoredWords(lang,H.list)) saveHundred(lang,H);
@@ -2705,6 +2709,13 @@ function migrateMastery(lang){
     const before=JSON.stringify(L.tested);
     let ch=refreshStoredWords(lang,L.list);
     if(L.lastMiss.length) ch=refreshStoredWords(lang,L.lastMiss)||ch;
+    for(const k of (DEAD_WORDS[lang]||[])){
+      const ri=L.list.findIndex(x=>stripArticle(foldTxt(x.t))===k);
+      if(ri>=0 && !L.removed.includes(ri)){ L.removed.push(ri); ch=true; }
+      const n0=L.lastMiss.length;
+      L.lastMiss=L.lastMiss.filter(x=>stripArticle(foldTxt(x.t))!==k);
+      if(L.lastMiss.length!==n0) ch=true;
+    }
     const m2=new Map(L.list.map(x=>[stripArticle(foldTxt(x.t)),x.t]));
     L.tested=[...new Set(L.tested.map(t=>m2.get(stripArticle(foldTxt(t)))||t))];
     if(ch||JSON.stringify(L.tested)!==before) saveClimb(lang,L,s);

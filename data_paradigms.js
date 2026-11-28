@@ -59,6 +59,17 @@ window.QUIZ_ADDON_UNITS.push(
 { lang:"italian", course:"it_a0a2", unit:{ id:"it_p4", type:"conj", title:"Tables: Object pronouns (pronomi oggetto)", tense:"Pronomi", items:[
   {inf:"direct-object pronouns (mi vedi?)", en:"me, you, him/it, her/it, us, you pl., them", rows:["me","you (sg.)","him / it (m.)","her / it (f.)","us","you (pl.)","them (m.)","them (f.)"], forms:["mi","ti","lo","la","ci","vi","li","le"]},
   {inf:"indirect-object pronouns (mi scrivi?)", en:"to me, to you, to him, to her…", rows:["(to) me","(to) you (sg.)","(to) him","(to) her","(to) us","(to) you (pl.)","(to) them"], forms:["mi","ti","gli","le","ci","vi","gli/loro"]}
+]}},
+{ lang:"italian", course:"it_a0a2", unit:{ id:"it_p5", type:"conj", title:"Tables: Gender-flip plurals (il braccio → le braccia)", tense:"Plurali irregolari", items:[
+  {inf:"knee → knees", en:"masculine singular, feminine -a plural (a Latin neuter fossil)", rows:["singular (with article)","plural (feminine!)"], forms:["il ginocchio","le ginocchia/i ginocchi"]},
+  {inf:"arm → arms", en:"masculine singular, feminine -a plural", rows:["singular (with article)","plural (feminine!)"], forms:["il braccio","le braccia"]},
+  {inf:"finger → fingers", en:"masculine singular, feminine -a plural", rows:["singular (with article)","plural (feminine!)"], forms:["il dito","le dita"]},
+  {inf:"lip → lips", en:"of a mouth (i labbri = rims of a vase / wound)", rows:["singular (with article)","plural (feminine!)"], forms:["il labbro","le labbra"]},
+  {inf:"bone → bones", en:"of a body (gli ossi = loose bones, e.g. for a dog)", rows:["singular (with article)","plural (feminine!)"], forms:["l'osso","le ossa"]},
+  {inf:"egg → eggs", en:"masculine singular, feminine -a plural", rows:["singular (with article)","plural (feminine!)"], forms:["l'uovo","le uova"]},
+  {inf:"pair → pairs", en:"un paio di scarpe → due paia di scarpe", rows:["singular (with article)","plural (feminine!)"], forms:["il paio","le paia"]},
+  {inf:"(bed)sheet → sheets", en:"masculine singular, feminine -a plural", rows:["singular (with article)","plural (feminine!)"], forms:["il lenzuolo","le lenzuola"]},
+  {inf:"wall → walls — TWO plurals", en:"the plural you pick changes the meaning", rows:["singular (with article)","plural (walls of a building)","plural (city walls!)"], forms:["il muro","i muri","le mura"]}
 ]}});
 
 // ---------- DUTCH ----------

@@ -674,6 +674,7 @@ function render(){
   else if(state.screen==='dailyhist') renderDailyHist();
   else if(state.screen==='hundred') renderHundred();
   else if(state.screen==='climb') renderClimb();
+  else if(state.screen==='mastered') renderMastered();
   else if(state.screen==='idioms') renderIdioms();
   else if(state.screen==='phrases') renderPhrases();
   else if(state.screen==='voice') renderVoice();
@@ -683,25 +684,37 @@ function render(){
 // ---------- mastery tally ----------
 // A word counts as mastered when: marked learned, OR daily-mastered (3
 // consecutive first-try correct), OR part of a completed 100-Word Quiz, OR
-// removed from a climb as "I know this". Deduplicated across sources.
+// removed from a climb as "I know this", OR part of a completed climb —
+// regular, missed-word test (ms:) and themed (th:) climbs alike. Deduplicated
+// across sources. Returns a Map key -> {t,e} ({t,e} null when the word no
+// longer exists in the course data — counted, but unlistable/unquizzable).
 const CEFR_LEVELS=[[500,'A1'],[1500,'A2'],[3000,'B1'],[5000,'B2'],[10000,'C1']];
-function masteredCount(lang){
+function masteredEntries(lang){
   const key=t=>stripArticle(foldTxt(t));
-  const s=new Set();
-  for(const t of getLearned(lang)) s.add(key(t));
+  const map=new Map();                       // key -> current {t,e} from data
+  const add=it=>{ if(it&&it.t&&it.e){ const k=key(it.t); if(k&&!map.has(k)) map.set(k,{t:it.t,e:it.e}); } };
+  duoFlat(lang).forEach(add);
+  DATA[lang].courses.filter(c=>!c.id.startsWith('duo_')).forEach(c=>c.units.forEach(u=>{ if(u.type==='vocab'&&u.items) u.items.forEach(add); }));
+  customUnitsFor(lang).forEach(u=>(u.items||[]).forEach(add));
+  const s=new Map();
+  const put=(k,w)=>{ if(!k) return; if(!s.has(k)||!s.get(k)) s.set(k, map.get(k)||w||null); };
+  for(const t of getLearned(lang)) put(key(t));
   const D=getDaily(lang);
   for(const [t,st] of Object.entries(D.stats)){
     const r=st.r||[];
-    if(st.mUntil || (r.length>=3 && r.slice(-3).every(x=>x.ok))) s.add(key(t));
+    if(st.mUntil || (r.length>=3 && r.slice(-3).every(x=>x.ok))) put(key(t));
   }
-  getHundred(lang).past.flat().forEach(t=>s.add(key(t)));
-  for(const L of climbSlots(lang)){
-    L.removed.forEach(i=>{ const w=L.list[i]; if(w) s.add(key(w.t)); });
-    (L.comp||[]).flat().forEach(t=>s.add(key(t)));
-  }
-  s.delete('');
-  return s.size;
+  getHundred(lang).past.flat().forEach(t=>put(key(t)));
+  const scan=L=>{
+    L.removed.forEach(i=>{ const w=L.list[i]; if(w) put(key(w.t), {t:w.t,e:w.e}); });
+    (L.comp||[]).flat().forEach(t=>put(key(t)));
+  };
+  climbSlots(lang).forEach(scan);
+  getMissSets(lang).forEach(st=>scan(getClimb(lang,'ms:'+st.id)));   // missed-word test climbs
+  thSlotsAll(lang).forEach(sl=>scan(getClimb(lang,sl)));             // themed climbs
+  return s;
 }
+function masteredCount(lang){ return masteredEntries(lang).size; }
 function cefrStatus(n){
   let level='—', next=CEFR_LEVELS[0];
   for(const [th,name] of CEFR_LEVELS){
@@ -709,6 +722,82 @@ function cefrStatus(n){
   }
   next=CEFR_LEVELS.find(([th])=>n<th)||null;
   return {level, next};
+}
+
+// ---------- mastered words: list view & review quiz ----------
+// Pure review — misses here never un-master a word.
+function startMasteredQuiz(lang){
+  const words=[...masteredEntries(lang).values()].filter(Boolean);
+  state.mq={items:shuffle([...words]).slice(0,25), pos:0, nOk:0, wrong:[]};
+  render();
+}
+function renderMastered(){
+  const lang=state.masteredLang, d=DATA[lang];
+  const mq=state.mq;
+  if(mq && !mq.end){
+    ipQuestion({ lang, mask:true, header:`🏆 Mastered review`,
+      prompt: lang==='japanese'?'Type the Japanese word in romaji — it becomes hiragana':`Type the ${d.name} word — accents optional; nouns need their article`,
+      count:mq.items.length, pos:mq.pos, nOk:mq.nOk, item:mq.items[mq.pos],
+      onQuit:()=>{ state.mq=null; render(); },
+      onAnswered:ok=>{
+        const w=mq.items[mq.pos];
+        if(ok) mq.nOk++; else if(!mq.wrong.some(x=>x.t===w.t)) mq.wrong.push({t:w.t,e:w.e});
+        mq.pos++;
+        if(mq.pos<mq.items.length){ render(); return; }
+        mq.end=true; render();
+      }});
+    return;
+  }
+  if(mq && mq.end){
+    const card=$(`<div class="card" style="text-align:center"></div>`);
+    const perfect=mq.nOk===mq.items.length;
+    card.appendChild($(`<h2 style="margin-top:0">${perfect?'🎉 Still mastered!':'Round done'}</h2>`));
+    card.appendChild($(`<div style="line-height:1.7">You got <b>${mq.nOk} / ${mq.items.length}</b>.${mq.wrong.length?`<br>Review never un-masters a word — misses are just a hint of what to revisit.`:''}</div>`));
+    if(mq.wrong.length){
+      const rw=$(`<button class="primary" style="margin-top:16px">🎯 Retry the ${mq.wrong.length} missed</button>`);
+      rw.onclick=()=>{ state.mq={items:shuffle([...mq.wrong]), pos:0, nOk:0, wrong:[]}; render(); };
+      card.appendChild(rw);
+    }
+    const ag=$(`<button class="${mq.wrong.length?'':'primary'}" style="margin-top:16px;margin-left:10px">🔁 New round</button>`);
+    ag.onclick=()=>{ startMasteredQuiz(lang); };
+    card.appendChild(ag);
+    const bk=$(`<button class="small" style="margin-top:16px;margin-left:10px">← Back to list</button>`);
+    bk.onclick=()=>{ state.mq=null; render(); };
+    card.appendChild(bk);
+    app.appendChild(card);
+    setTimeout(()=>{ (card.querySelector('.primary')||bk).focus(); },50);
+    return;
+  }
+  app.appendChild($(`<span class="backlink" id="back">← Home</span>`));
+  app.querySelector('#back').onclick=()=>{ state.screen='home'; state.mq=null; render(); };
+  const ent=[...masteredEntries(lang).entries()];
+  const words=ent.filter(([,w])=>w).map(([,w])=>w).sort((a,b)=>foldTxt(a.t)<foldTxt(b.t)?-1:1);
+  const ghost=ent.length-words.length;
+  app.appendChild($(`<h1>${d.flag} 🏆 Mastered words</h1>`));
+  app.appendChild($(`<div class="sub"><b>${ent.length.toLocaleString()}</b> mastered word${ent.length!==1?'s':''} — learned, daily-mastered (3 first-try streak), cleared 100-Word Quizzes, completed climbs (regular, missed-word tests &amp; themed) and 🗑-removed-as-known, deduplicated.${ghost?` ${ghost} of them no longer appear in the course data: counted, but not listed below.`:''}</div>`));
+  const card=$(`<div class="card"></div>`);
+  if(words.length){
+    const go=$(`<button class="primary">▶ Review quiz${words.length>25?' (25 random)':` (all ${words.length})`}</button>`);
+    go.onclick=()=>{ startMasteredQuiz(lang); };
+    card.appendChild(go);
+    const fl=$(`<input type="text" placeholder="Filter…" autocomplete="off" spellcheck="false" style="margin-left:12px;padding:8px 12px;border-radius:8px;border:1.5px solid var(--border);background:var(--card2);color:var(--text);outline:none">`);
+    card.appendChild(fl);
+    const listEl=$(`<div style="margin-top:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 18px"></div>`);
+    const draw=q=>{
+      listEl.innerHTML='';
+      const f=foldTxt(q||'');
+      for(const w of words){
+        if(f && !foldTxt(w.t).includes(f) && !foldTxt(w.e).includes(f)) continue;
+        listEl.appendChild($(`<div style="font-size:.95rem;line-height:1.5"><b>${jpDisp(w.t)}</b> <span style="color:var(--muted)">= ${w.e}</span></div>`));
+      }
+    };
+    fl.oninput=()=>draw(fl.value);
+    draw('');
+    card.appendChild(listEl);
+  } else {
+    card.appendChild($(`<div style="line-height:1.6">Nothing mastered yet — complete climbs, Daily streaks or 100-Word Quizzes to fill this list.</div>`));
+  }
+  app.appendChild(card);
 }
 
 // ---------- home ----------
@@ -743,6 +832,9 @@ function renderHome(){
             <span style="position:absolute;left:${th/BARMAX*100}%;top:-3px;height:20px;width:2px;background:var(--border);display:block"></span>
             <span style="position:absolute;left:${th/BARMAX*100}%;top:16px;transform:translateX(-50%);font-size:.7rem;color:var(--muted)">${name}</span>`).join('')}
         </span></div>`);
+      const vb=$(`<button class="small" title="View the mastered words & run a review quiz" style="flex-shrink:0">📋</button>`);
+      vb.onclick=()=>{ state.masteredLang=l; state.mq=null; state.screen='mastered'; render(); };
+      rowEl.appendChild(vb);
       mc.appendChild(rowEl);
     }
     mc.appendChild($(`<div style="height:14px"></div>`));

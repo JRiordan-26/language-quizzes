@@ -689,13 +689,19 @@ function render(){
 // across sources. Returns a Map key -> {t,e} ({t,e} null when the word no
 // longer exists in the course data — counted, but unlistable/unquizzable).
 const CEFR_LEVELS=[[500,'A1'],[1500,'A2'],[3000,'B1'],[5000,'B2'],[10000,'C1']];
-function masteredEntries(lang){
+// key -> current {t,e} across every vocab source of the language
+function vocabMap(lang){
   const key=t=>stripArticle(foldTxt(t));
-  const map=new Map();                       // key -> current {t,e} from data
+  const map=new Map();
   const add=it=>{ if(it&&it.t&&it.e){ const k=key(it.t); if(k&&!map.has(k)) map.set(k,{t:it.t,e:it.e}); } };
   duoFlat(lang).forEach(add);
   DATA[lang].courses.filter(c=>!c.id.startsWith('duo_')).forEach(c=>c.units.forEach(u=>{ if(u.type==='vocab'&&u.items) u.items.forEach(add); }));
   customUnitsFor(lang).forEach(u=>(u.items||[]).forEach(add));
+  return map;
+}
+function masteredEntries(lang){
+  const key=t=>stripArticle(foldTxt(t));
+  const map=vocabMap(lang);                  // key -> current {t,e} from data
   const s=new Map();
   const put=(k,w)=>{ if(!k) return; if(!s.has(k)||!s.get(k)) s.set(k, map.get(k)||w||null); };
   for(const t of getLearned(lang)) put(key(t));
@@ -798,6 +804,187 @@ function renderMastered(){
     card.appendChild($(`<div style="line-height:1.6">Nothing mastered yet — complete climbs, Daily streaks or 100-Word Quizzes to fill this list.</div>`));
   }
   app.appendChild(card);
+}
+
+// ---------- retention tracking ----------
+// Every typed vocab answer anywhere (unit quizzes, Daily, 100-Word, climbs,
+// misses/saved tests, mastered review, voice) is logged per word: a rolling
+// last-50 result window plus lifetime counters. Seeded once from the Daily
+// quiz's own per-word history. Powers the 📉 Worst-retention tests.
+function getRet(lang){ try{ return JSON.parse(localStorage.getItem('lq_ret_'+lang)||'{}'); }catch(e){ return {}; } }
+function saveRet(lang,R){ localStorage.setItem('lq_ret_'+lang, JSON.stringify(R)); }
+function recAttempt(lang, t, ok){
+  if(!lang||!t) return;
+  const k=stripArticle(foldTxt(t)); if(!k) return;
+  const R=getRet(lang);
+  const w=R[k]||(R[k]={r:[],n:0,ok:0});
+  w.r.push(ok?1:0); if(w.r.length>50) w.r=w.r.slice(-50);
+  w.n++; if(ok) w.ok++;
+  saveRet(lang,R);
+}
+function seedRet(lang){
+  const R=getRet(lang);
+  if(R._seed) return R;
+  const D=getDaily(lang);
+  for(const [t,st] of Object.entries(D.stats||{})){
+    const k=stripArticle(foldTxt(t)); if(!k||R[k]) continue;
+    const r=(st.r||[]).map(x=>x.ok?1:0);
+    if(!r.length) continue;
+    R[k]={r:r.slice(-50), n:r.length, ok:r.reduce((a,b)=>a+b,0)};
+  }
+  R._seed=1; saveRet(lang,R);
+  return R;
+}
+// pct over the last `win` attempts (null if no data); win omitted = lifetime
+function retPct(w, win){
+  if(win===undefined) return w.n?Math.round(100*w.ok/w.n):null;
+  const r=w.r.slice(-win);
+  return r.length?Math.round(100*r.reduce((a,b)=>a+b,0)/r.length):null;
+}
+// ranked pool: every attempted word still in the course data, worst last-10 first
+function retPool(lang){
+  const R=seedRet(lang), map=vocabMap(lang), out=[];
+  for(const [k,w] of Object.entries(R)){
+    if(k==='_seed') continue;
+    const cur=map.get(k); if(!cur) continue;
+    const p10=retPct(w,10); if(p10===null) continue;
+    out.push({t:cur.t, e:cur.e, k, n:w.n, p10, p20:retPct(w,20), p40:retPct(w,40), p50:retPct(w,50), plt:retPct(w)});
+  }
+  out.sort((a,b)=>a.p10-b.p10 || b.n-a.n || (foldTxt(a.t)<foldTxt(b.t)?-1:1));
+  return out;
+}
+function getRetTests(lang){ try{ return JSON.parse(localStorage.getItem('lq_rettests_'+lang)||'[]'); }catch(e){ return []; } }
+function saveRetTests(lang,a){ localStorage.setItem('lq_rettests_'+lang, JSON.stringify(a)); }
+// 📉 Worst-retention view (inside the Climb screen). Tests are FROZEN word
+// lists: running one updates the stats but never swaps its words — only
+// ➕ Add and 🔄 Rebuild (explicit) touch the list.
+function retStatsRow(lang, t){
+  const R=getRet(lang), w=R[stripArticle(foldTxt(t))];
+  if(!w) return '<span style="color:var(--muted)">no attempts yet</span>';
+  const cells=[['10',retPct(w,10)],['20',w.r.length>10?retPct(w,20):null],['40',w.r.length>20?retPct(w,40):null],['50',w.r.length>40?retPct(w,50):null]];
+  const col=p=>p===null?'var(--muted)':p<50?'var(--bad)':p<80?'var(--warn)':'var(--good)';
+  return cells.map(([lbl,p])=>p===null?'':`<span style="color:${col(p)}" title="last ${lbl} attempts">L${lbl} ${p}%</span>`).filter(Boolean).join(' · ')
+    + ` · <span style="color:${col(retPct(w))}" title="lifetime, all ${w.n} attempts">life ${retPct(w)}% (${w.n})</span>`;
+}
+function renderRetention(lang, d){
+  const rq=state.rq;
+  if(rq && !rq.end){
+    ipQuestion({ lang, mask:true, header:`📉 Worst retention${rq.name?' · '+rq.name:''}`,
+      prompt: lang==='japanese'?'Type the Japanese word in romaji — it becomes hiragana':`Type the ${d.name} word — accents optional; nouns need their article`,
+      count:rq.items.length, pos:rq.pos, nOk:rq.nOk, item:rq.items[rq.pos],
+      onQuit:()=>{ state.rq=null; render(); },
+      onAnswered:ok=>{
+        const w=rq.items[rq.pos];
+        if(ok) rq.nOk++; else if(!rq.wrong.some(x=>x.t===w.t)) rq.wrong.push({t:w.t,e:w.e});
+        rq.pos++;
+        if(rq.pos<rq.items.length){ render(); return; }
+        rq.end=true; render();
+      }});
+    return;
+  }
+  if(rq && rq.end){
+    if(!rq.recorded){
+      rq.recorded=true;
+      const tests=getRetTests(lang), st=tests.find(x=>x.id===rq.testId);
+      if(st && !rq.partial){
+        st.runs=(st.runs||0)+1; st.last=rq.nOk; st.lastDate=todayStr();
+        st.best=Math.max(st.best||0, Math.round(rq.nOk/rq.items.length*100));
+        saveRetTests(lang, tests);
+      }
+    }
+    const card=$(`<div class="card" style="text-align:center"></div>`);
+    const perfect=rq.nOk===rq.items.length;
+    card.appendChild($(`<h2 style="margin-top:0">${perfect?'🎉 Perfect run!':'Round done'}</h2>`));
+    card.appendChild($(`<div style="line-height:1.7">You got <b>${rq.nOk} / ${rq.items.length}</b>.<br>Stats updated — the test keeps these exact words until you ➕ add or 🔄 rebuild.</div>`));
+    if(rq.wrong.length){
+      const rm=$(`<button class="primary" style="margin-top:16px">🎯 Retake the ${rq.wrong.length} just missed</button>`);
+      rm.onclick=()=>{ state.rq={items:shuffle([...rq.wrong]), pos:0, nOk:0, wrong:[], testId:rq.testId, name:rq.name, partial:true}; render(); };
+      card.appendChild(rm);
+    }
+    const ra=$(`<button class="${rq.wrong.length?'':'primary'}" style="margin-top:16px;margin-left:10px">🔁 Retake the whole test</button>`);
+    ra.onclick=()=>{ const st=getRetTests(lang).find(x=>x.id===rq.testId); if(st){ state.rq={items:shuffle(st.words.map(w=>({...w}))), pos:0, nOk:0, wrong:[], testId:st.id, name:st.name}; } else state.rq=null; render(); };
+    card.appendChild(ra);
+    const bk=$(`<button class="small" style="margin-top:16px;margin-left:10px">← Back</button>`);
+    bk.onclick=()=>{ state.rq=null; render(); };
+    card.appendChild(bk);
+    app.appendChild(card);
+    setTimeout(()=>{ (card.querySelector('.primary')||bk).focus(); },50);
+    return;
+  }
+  app.appendChild($(`<span class="backlink" id="back">← Home</span>`));
+  app.querySelector('#back').onclick=()=>{ state.screen='home'; render(); };
+  app.appendChild($(`<h1>${d.flag} 📉 Worst retention</h1>`));
+  app.appendChild($(`<div class="sub">Every typed answer anywhere in the app is logged per word. A test freezes the words you currently retain worst (ranked by your <b>last-10-attempt</b> success rate; fewer than 10 attempts = rate over what you have). Running a test updates the stats but <b>never changes its words</b> — only ➕ Add (next-worst words by today's numbers) and 🔄 Rebuild (re-pick from scratch) do.</div>`));
+  app.appendChild(makeClimbSlotRow(lang,'ret'));
+  const pool=retPool(lang);
+  // --- new test card ---
+  const nc=$(`<div class="card"><h2 style="margin-top:0">New test <span class="pill">${pool.length} attempted word${pool.length!==1?'s':''} ranked</span></h2></div>`);
+  if(!pool.length){
+    nc.appendChild($(`<div style="line-height:1.6">No attempts logged yet — answer some typed quizzes (climbs, Daily, 100-Word…) and come back.</div>`));
+  } else {
+    const rowb=$(`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"></div>`);
+    rowb.appendChild($(`<span style="color:var(--muted)">Start with the worst…</span>`));
+    for(const n of [5,10,15,20,25]){
+      const off=n>pool.length && n!==5;          // smallest size always available, clamped to the pool
+      const b=$(`<button class="small" ${off?'disabled style="opacity:.4"':''}>${n>pool.length?pool.length:n} words</button>`);
+      b.onclick=()=>{
+        const tests=getRetTests(lang);
+        tests.push({ id:Date.now().toString(36), name:`Worst retention #${tests.length+1}`, date:todayStr(),
+          words:pool.slice(0,n).map(w=>({t:w.t,e:w.e})), runs:0, best:0, last:null, lastDate:null });
+        saveRetTests(lang, tests); render();
+      };
+      rowb.appendChild(b);
+    }
+    nc.appendChild(rowb);
+    const dt=$(`<details style="margin-top:12px"><summary style="cursor:pointer;color:var(--muted)">Current worst-25 ranking</summary></details>`);
+    const tb=$(`<div style="margin-top:8px;display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:.92rem"></div>`);
+    for(const w of pool.slice(0,25)){
+      tb.appendChild($(`<div><b>${jpDisp(w.t)}</b> <span style="color:var(--muted)">= ${w.e}</span></div>`));
+      tb.appendChild($(`<div>${retStatsRow(lang, w.t)}</div>`));
+    }
+    dt.appendChild(tb); nc.appendChild(dt);
+  }
+  app.appendChild(nc);
+  // --- saved tests ---
+  const tests=getRetTests(lang);
+  for(const st of tests){
+    if(refreshStoredWords(lang, st.words)) saveRetTests(lang, tests);
+    const fmt=iso=>new Date(iso+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
+    const card=$(`<div class="card"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <span style="min-width:170px"><b>${st.name}</b><br><span style="color:var(--muted);font-size:.82rem">${fmt(st.date)} · ${st.words.length} words · frozen</span></span>
+      <span class="pill">${st.runs?`${st.runs} run${st.runs!==1?'s':''} · best ${st.best}% · last ${st.last}/${st.words.length}${st.lastDate?' on '+fmt(st.lastDate):''}`:'not run yet'}</span>
+      <span style="flex:1"></span></div></div>`);
+    const btns=card.firstElementChild;
+    const run=$(`<button class="primary small">▶ Run</button>`);
+    run.onclick=()=>{ state.rq={items:shuffle(st.words.map(w=>({...w}))), pos:0, nOk:0, wrong:[], testId:st.id, name:st.name}; render(); };
+    btns.appendChild(run);
+    const addable=pool.filter(p=>!st.words.some(w=>stripArticle(foldTxt(w.t))===p.k)).slice(0,5);
+    if(addable.length){
+      const ad=$(`<button class="small" title="Append the ${addable.length} next-worst words (today's numbers); existing words stay">➕ Add ${addable.length}</button>`);
+      ad.onclick=()=>{ st.words=st.words.concat(addable.map(w=>({t:w.t,e:w.e}))); saveRetTests(lang, tests); render(); };
+      btns.appendChild(ad);
+    }
+    const rb=$(`<button class="small" title="Re-pick the ${st.words.length} currently-worst words from scratch; run history resets">🔄 Rebuild</button>`);
+    rb.onclick=()=>{
+      if(rb._arm){ st.words=pool.slice(0,st.words.length).map(w=>({t:w.t,e:w.e})); st.date=todayStr(); st.runs=0; st.best=0; st.last=null; st.lastDate=null; saveRetTests(lang, tests); render(); }
+      else { rb._arm=true; rb.textContent='🔄 Sure? Click again'; setTimeout(()=>{ rb._arm=false; rb.textContent='🔄 Rebuild'; },2500); }
+    };
+    btns.appendChild(rb);
+    const del=$(`<button class="small">🗑</button>`);
+    del.onclick=()=>{
+      if(del._arm){ saveRetTests(lang, getRetTests(lang).filter(x=>x.id!==st.id)); render(); }
+      else { del._arm=true; del.textContent='🗑 Sure? Click again'; setTimeout(()=>{ del._arm=false; del.textContent='🗑'; },2500); }
+    };
+    btns.appendChild(del);
+    const dt=$(`<details style="margin-top:10px"><summary style="cursor:pointer;color:var(--muted)">Word-by-word stats (live)</summary></details>`);
+    const tb=$(`<div style="margin-top:8px;display:grid;grid-template-columns:auto 1fr;gap:3px 14px;font-size:.92rem"></div>`);
+    for(const w of st.words){
+      tb.appendChild($(`<div><b>${jpDisp(w.t)}</b> <span style="color:var(--muted)">= ${w.e}</span></div>`));
+      tb.appendChild($(`<div>${retStatsRow(lang, w.t)}</div>`));
+    }
+    dt.appendChild(tb); card.appendChild(dt);
+    app.appendChild(card);
+  }
 }
 
 // ---------- home ----------
@@ -1682,6 +1869,7 @@ function renderQuiz(){
       if(qz.answered) return;
       const typed = inp.value;
       const right = vocabAnswerOk(typed, q.answer);
+      recAttempt(state.lang, q.answer, right);
       const artMiss = !right && answerMatches(typed, q.answer);
       const exact = typed.trim().toLowerCase()===q.answer.toLowerCase();
       inp.disabled=true; go.style.display='none';
@@ -2195,6 +2383,7 @@ function renderDaily(){
     const doCheck=()=>{
       if(checked) return; checked=true;
       const ok=vocabAnswerOk(inp.value, w.t);
+      recAttempt(lang, w.t, ok);
       const artMiss=!ok && answerMatches(inp.value, w.t);
       dq.vRes.push({t:w.t, e:w.e, ok});
       inp.disabled=true; go.style.display='none';
@@ -2518,6 +2707,7 @@ function renderHundred(){
   const doCheck=()=>{
     if(checked) return; checked=true;
     const ok=vocabAnswerOk(inp.value, w.t);
+    recAttempt(lang, w.t, ok);
     const artMiss=!ok && answerMatches(inp.value, w.t);
     if(ok){
       hq.okIdx.push(idx); hq.nOk++;
@@ -2903,6 +3093,12 @@ function makeClimbSlotRow(lang, current){
     tb.onclick=()=>{ state.climbSet='th'; if(typeof state.climbSlot==='number'||isMsSlot(state.climbSlot)) state.climbSlot='th:'+TH_CATS[0].id; state.lq=null; render(); };
     setRow.appendChild(tb);
   }
+  {  // worst-retention test bank
+    const nT=getRetTests(lang).length;
+    const rb=$(`<button style="flex:1;min-width:150px;padding:9px 6px${current==='ret'?';border:2px solid var(--accent)':''}">📉 Retention <span style="color:var(--muted);font-size:.82rem">· worst words</span><br><span class="pill">${nT?nT+' test'+(nT!==1?'s':''):'build a test'}</span></button>`);
+    rb.onclick=()=>{ state.climbSlot='ret'; state.lq=null; state.rq=null; render(); };
+    setRow.appendChild(rb);
+  }
   wrap.appendChild(setRow);
   const row=$(`<div class="row" style="margin-bottom:14px"></div>`);
   if(set==='th'){
@@ -2971,6 +3167,7 @@ function renderClimb(){
   else if(state.climbSet===undefined) state.climbSet=0;
   if(!state.lq) migrateMastery(lang);
   if(state.climbSlot==='miss'){ renderClimbMisses(lang, DATA[lang]); return; }
+  if(state.climbSlot==='ret'){ renderRetention(lang, DATA[lang]); return; }
   const L=getClimb(lang);
   const lq=state.lq;
   if(!lq){
@@ -3155,6 +3352,7 @@ function renderClimb(){
     if(checked) return; checked=true;
     climbMarkTested(lang, w.t);
     const ok = rev ? englishAnswerOk(inp.value, w.e) : vocabAnswerOk(inp.value, w.t);
+    recAttempt(lang, w.t, ok);
     const artMiss = !rev && !ok && answerMatches(inp.value, w.t);
     if(ok) lq.nOk++;
     else { lq.mistakes++; if(!lq.wrong.some(x=>x.t===w.t)) lq.wrong.push({t:w.t, e:w.e}); }
@@ -3526,6 +3724,7 @@ function ipQuestion(cfg){
   const doCheck=()=>{
     if(checked) return; checked=true;
     const ok=vocabAnswerOk(inp.value, w.t);
+    recAttempt(cfg.lang, w.t, ok);
     inp.disabled=true; go.style.display='none';
     inp.style.borderColor= ok?'var(--good)':'var(--bad)';
     const fb=$(`<div class="feedback"></div>`);
@@ -4093,7 +4292,9 @@ function renderVoice(){
   const go=$(`<button class="primary">Check</button>`);
   const doCheck=()=>{
     if(answered || !inp.value.trim()) return;
-    finish(dirA ? englishAnswerOk(inp.value, w.e) : vocabAnswerOk(inp.value, w.t));
+    const ok = dirA ? englishAnswerOk(inp.value, w.e) : vocabAnswerOk(inp.value, w.t);
+    recAttempt(lang, w.t, ok);
+    finish(ok);
   };
   go.onclick=doCheck;
   inp.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); e.__consumed=true; window.__enterTs=Date.now(); doCheck(); } });

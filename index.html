@@ -2560,7 +2560,11 @@ function buildMasteryList(lang, size){
   const Ls=climbSlots(lang);
   const nRep=Math.round(size*0.4);
   const pastSet=new Set([...H.past.flat(), ...Ls.flatMap(L=>[...L.past.flat(), ...L.tested])].map(key));
-  const pastPool=[...H.past.flat(), ...Ls.flatMap(L=>L.past.flat())];
+  // Disjoint climbs: a word that has ever been in ANY numbered climb (past,
+  // tested or current) never enters another one. Review words may only come
+  // from non-climb sources (Daily quiz, 100-Word quiz).
+  const climbOld=new Set(Ls.flatMap(L=>[...L.past.flat(), ...L.tested]).map(key));
+  const pastPool=[...H.past.flat()].filter(t=>!climbOld.has(key(t)));
   const D=getDaily(lang);
   const used=new Set();
   for(const x of H.list) used.add(key(x.t));   // active in the other quizzes
@@ -2576,8 +2580,8 @@ function buildMasteryList(lang, size){
   const daily=Object.entries(D.stats).sort((a,b)=>wordRate(a[1])-wordRate(b[1]));
   for(const [t,s] of daily){
     if(reps.length>=nRep) break;
-    const k=key(t); if(!k||used.has(k)||learned.has(t)) continue;
-    const e=s.e||((gloss.get(k)||{}).e); if(!e) continue;
+    const k=key(t); if(!k||used.has(k)||climbOld.has(k)||learned.has(t)) continue;
+    const e=((gloss.get(k)||{}).e)||s.e; if(!e) continue;   // current gloss first — s.e snapshots go stale
     used.add(k); reps.push({t,e,r:1});
   }
   if(reps.length<nRep){
@@ -3042,9 +3046,11 @@ function migrateMastery(lang){
   }
   climbDedupe(lang);
 }
-// Safety net: no two climbs may hold the same word. The list builder already
-// guarantees this at build time; this repairs any duplicate by swapping it
-// for a fresh word no quiz is using.
+// Safety net: no two numbered climbs may hold the same word, and a word from
+// any COMPLETED climb (its past sets) never sits in an active list either.
+// The list builder guarantees this at build time; this repairs violations —
+// duplicates across current lists AND review words recycled from completed
+// climbs by the pre-12/5 builder — by swapping them for fresh unused words.
 function climbDedupe(lang){
   const key=t=>stripArticle(foldTxt(t));
   const slots=[...Array(CLIMB_SLOTS).keys()].map(s=>getClimb(lang,s));
@@ -3055,6 +3061,8 @@ function climbDedupe(lang){
   H.past.flat().forEach(t=>usedAll.add(key(t)));
   for(const L of slots){ if(L.ms) continue; L.past.flat().forEach(t=>usedAll.add(key(t))); L.tested.forEach(t=>usedAll.add(key(t))); }
   Object.keys(getDaily(lang).stats).forEach(t=>usedAll.add(key(t)));
+  const pastAll=new Set();
+  for(const L of slots){ if(L.ms) continue; L.past.flat().forEach(t=>pastAll.add(key(t))); }
   const learned=getLearned(lang);
   const pool=duoFlat(lang).filter(it=>it&&it.t&&it.e&&!learned.has(it.t));
   const seen=new Set(); let pi=0;
@@ -3063,7 +3071,7 @@ function climbDedupe(lang){
     if(L.ms) continue;
     for(let i=0;i<L.list.length;i++){
       const k=key(L.list[i].t);
-      if(!seen.has(k)){ seen.add(k); continue; }
+      if(!seen.has(k) && !pastAll.has(k)){ seen.add(k); continue; }
       while(pi<pool.length && (usedAll.has(key(pool[pi].t))||seen.has(key(pool[pi].t)))) pi++;
       if(pi>=pool.length) return;
       const nw=pool[pi++];

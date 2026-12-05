@@ -2796,8 +2796,8 @@ function getClimb(lang, slot){
   try{ const o=JSON.parse(localStorage.getItem(climbKey(lang,slot))||'null')||{};
     return {list:o.list||[], used:o.used||0, tested:o.tested||[], past:o.past||[], n:o.n||0,
             removed:o.removed||[], lastMiss:o.lastMiss||[], rev:!!o.rev, comp:o.comp||[],
-            ms:o.ms||0, msName:o.msName||'', th:o.th||0, thName:o.thName||''};
-  }catch(e){ return {list:[],used:0,tested:[],past:[],n:0,removed:[],lastMiss:[],rev:false,comp:[],ms:0,msName:'',th:0,thName:''}; }
+            ms:o.ms||0, msName:o.msName||'', th:o.th||0, thName:o.thName||'', ord:o.ord||0};
+  }catch(e){ return {list:[],used:0,tested:[],past:[],n:0,removed:[],lastMiss:[],rev:false,comp:[],ms:0,msName:'',th:0,thName:'',ord:0}; }
 }
 function climbActive(L){ return L.used - L.removed.filter(i=>i<L.used).length; }
 // a normal climb caps at 50; miss-test and themed climbs cap at their list size
@@ -2937,6 +2937,44 @@ function thPools(lang){
 // drift as the pool changes (new data, learned words) — started climbs keep
 // their snapshotted list regardless.
 function thParts(pool){ return Math.max(1, Math.ceil((pool?pool.length:0)/50)); }
+// ---- numeric ordering for the 🔢 Numbers theme ----
+// Parse an English number gloss ("twenty-one", "a hundred", "third", "20") to
+// its value; null when the gloss isn't a number.
+const NUM_WORDS={zero:0,a:1,an:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,
+  eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,
+  twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,
+  first:1,second:2,third:3,fourth:4,fifth:5,sixth:6,seventh:7,eighth:8,ninth:9,tenth:10,
+  eleventh:11,twelfth:12,thirteenth:13,fourteenth:14,fifteenth:15,sixteenth:16,seventeenth:17,eighteenth:18,nineteenth:19,
+  twentieth:20,thirtieth:30,fortieth:40,fiftieth:50,sixtieth:60,seventieth:70,eightieth:80,ninetieth:90,hundredth:100,thousandth:1000};
+const NUM_MULT={hundred:100,thousand:1000,million:1000000,billion:1000000000};
+function parseNumGloss(e){
+  // split alternatives BEFORE folding — foldTxt collapses the "/" separators
+  let s=foldTxt(String(e||'').split('/')[0]).trim().replace(/-/g,' ');
+  if(/^\d+([.,]\d+)?$/.test(s)) return parseFloat(s.replace(',','.'));
+  const toks=s.split(' ').filter(Boolean);
+  if(!toks.length) return null;
+  let total=0, cur=0, any=false;
+  for(const w of toks){
+    if(w==='and') continue;
+    if(w in NUM_WORDS){ cur+=NUM_WORDS[w]; any=true; }
+    else if(w in NUM_MULT){ cur=(cur||1)*NUM_MULT[w]; if(NUM_MULT[w]>=1000){ total+=cur; cur=0; } any=true; }
+    else return null;
+  }
+  return any ? total+cur : null;
+}
+// Order a word slice numerically (dir 1 asc / -1 desc). startN rotates the list
+// to begin at the first value ≥ (asc) / ≤ (desc) it, wrapping the rest to the
+// end. Non-number glosses go last, shuffled.
+function numOrderList(slice, dir, startN){
+  const vals=slice.map(w=>({w, v:parseNumGloss(w.e)}));
+  let nums=vals.filter(x=>x.v!==null).sort((a,b)=>dir*(a.v-b.v) || (foldTxt(a.w.t)<foldTxt(b.w.t)?-1:1));
+  const rest=shuffle(vals.filter(x=>x.v===null).map(x=>x.w));
+  if(startN!==null && !isNaN(startN)){
+    const i=nums.findIndex(x=> dir>0 ? x.v>=startN : x.v<=startN);
+    if(i>0) nums=nums.slice(i).concat(nums.slice(0,i));
+  }
+  return nums.map(x=>x.w).concat(rest);
+}
 function thSlot(id, part){ return 'th:'+id+(part?':'+part:''); }
 function thSlotInfo(s){ const p=String(s).split(':'); return {id:p[1], part:+(p[2]||0)}; }
 function thSlice(pool, part){
@@ -3044,7 +3082,8 @@ function startClimbRound(){
   const lang=state.climbLang;
   let L=getClimb(lang);
   if(!L.used){ state.lq=null; render(); return; }
-  let queue=shuffle([...Array(L.used).keys()].filter(i=>!L.removed.includes(i)));
+  const idxs=[...Array(L.used).keys()].filter(i=>!L.removed.includes(i));
+  let queue=L.ord ? idxs : shuffle(idxs);   // ordered climbs (🔢) deal in list order
   if(!queue.length){                      // every set word removed: deal fresh ones
     if(L.used>=climbCap(L)){ state.lq=null; render(); return; }
     L.used++; saveClimb(lang,L);
@@ -3205,9 +3244,29 @@ function renderClimb(){
         const pname=(cat?cat.name:catId)+(n>1?` ${part+1}/${n}`:'');
         card.appendChild($(`<div style="line-height:1.6">${L.n?`🏁 Completed <b>${L.n}</b> time${L.n>1?'s':''}.<br>`:''}<b>${cat?cat.icon+' ':''}${pname}</b> — ${n>1?`part ${part+1} of ${n}: <b>${slice.length}</b> of the theme's ${pool.length} words (together the parts cover them all)`:`${pool.length} matching word${pool.length!==1?'s':''} in the course vocabulary`}. These words overlap your numbered climbs on purpose: same vocabulary, regrouped by topic.</div>`));
         if(nW>=5){
+          if(catId==='numbers'){                       // 🔢 order picker
+            if(state.numOrd===undefined) state.numOrd='rand';
+            const ordRow=$(`<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:14px"></div>`);
+            ordRow.appendChild($(`<span style="color:var(--muted)">Order:</span>`));
+            for(const [v,lbl] of [['rand','🎲 Random'],['asc','🔢 Numerical (1 → 9)'],['desc','🔃 Reverse (9 → 1)']]){
+              const b=$(`<button class="small" style="${state.numOrd===v?'border:2px solid var(--accent);color:var(--text)':'opacity:.6'}">${lbl}</button>`);
+              b.onclick=()=>{ state.numOrd=v; render(); };
+              ordRow.appendChild(b);
+            }
+            if(state.numOrd!=='rand'){
+              const si=$(`<input type="number" placeholder="start at…" value="${state.numStart??''}" title="Begin the climb at this number (list wraps around, so every word still appears)" style="width:110px;padding:8px 10px;border-radius:8px;border:1.5px solid var(--border);background:var(--card2);color:var(--text);outline:none">`);
+              si.oninput=()=>{ state.numStart=si.value; };
+              ordRow.appendChild(si);
+            }
+            card.appendChild(ordRow);
+          }
           const go=$(`<button class="primary" style="margin-top:14px">▶ Start the ${nW}-word climb</button>`);
           go.onclick=()=>{ const LL=getClimb(lang);
-            LL.list=shuffle([...slice]).slice(0,50).map(w=>({t:w.t,e:w.e}));
+            const ordered=catId==='numbers' && state.numOrd && state.numOrd!=='rand';
+            const startN=(state.numStart===''||state.numStart==null)?null:parseFloat(state.numStart);
+            LL.list=(ordered ? numOrderList([...slice], state.numOrd==='asc'?1:-1, startN)
+                             : shuffle([...slice])).slice(0,50).map(w=>({t:w.t,e:w.e}));
+            LL.ord=ordered?(state.numOrd==='asc'?1:-1):0;
             LL.used=Math.min(5,LL.list.length); LL.tested=[]; LL.removed=[]; LL.lastMiss=[]; LL.th=1; LL.thName=pname;
             saveClimb(lang,LL); state.climbLang=lang; startClimbRound(); };
           card.appendChild(go);
@@ -3254,11 +3313,11 @@ function renderClimb(){
       ab.onclick=()=>{ if(confirm('Abandon this climb? Words already tested stay counted as used; the rest are released.')){
         const LL=getClimb(lang);
         if(LL.tested.length){ LL.past.push([...LL.tested]); if(LL.past.length>10) LL.past=LL.past.slice(-10); }
-        LL.list=[]; LL.used=0; LL.tested=[]; LL.removed=[]; LL.lastMiss=[]; LL.ms=0; LL.msName=''; LL.th=0; LL.thName=''; saveClimb(lang,LL); render(); } };
+        LL.list=[]; LL.used=0; LL.tested=[]; LL.removed=[]; LL.lastMiss=[]; LL.ms=0; LL.msName=''; LL.th=0; LL.thName=''; LL.ord=0; saveClimb(lang,LL); render(); } };
       card.appendChild(ab);
       const rs=$(`<button class="small" style="margin-top:14px;margin-left:10px" title="Clear this climb completely and start over — unlike Abandon, tested words are NOT archived; they go back into circulation">🔄 Reset this climb</button>`);
       rs.onclick=()=>{
-        if(rs._arm){ const LL=getClimb(lang); LL.list=[]; LL.used=0; LL.tested=[]; LL.removed=[]; LL.lastMiss=[]; LL.ms=0; LL.msName=''; LL.th=0; LL.thName=''; saveClimb(lang,LL); render(); }
+        if(rs._arm){ const LL=getClimb(lang); LL.list=[]; LL.used=0; LL.tested=[]; LL.removed=[]; LL.lastMiss=[]; LL.ms=0; LL.msName=''; LL.th=0; LL.thName=''; LL.ord=0; saveClimb(lang,LL); render(); }
         else { rs._arm=true; rs.textContent='🔄 Sure? Click again'; setTimeout(()=>{ rs._arm=false; rs.textContent='🔄 Reset this climb'; },2500); }
       };
       card.appendChild(rs);
@@ -3373,7 +3432,7 @@ function renderClimb(){
         LL.past.push([...LL.tested]); if(LL.past.length>10) LL.past=LL.past.slice(-10);
         // completed sets count as mastered (past alone can't — abandons land there too)
         LL.comp=(LL.comp||[]).concat([[...LL.tested]]);
-        LL.list=[]; LL.used=0; LL.tested=[]; LL.removed=[]; LL.lastMiss=[]; LL.ms=0; LL.msName=''; LL.th=0; LL.thName=''; LL.n=LL.n+1; saveClimb(lang,LL);
+        LL.list=[]; LL.used=0; LL.tested=[]; LL.removed=[]; LL.lastMiss=[]; LL.ms=0; LL.msName=''; LL.th=0; LL.thName=''; LL.ord=0; LL.n=LL.n+1; saveClimb(lang,LL);
         state.lq={mode:'end', complete:true, headline:'🏆 Climb complete!',
           detail:`${got}<br>All ${capDone} words cleared in a single run. They join the review pool for future quizzes.`};
       } else if(lq.mistakes===0){

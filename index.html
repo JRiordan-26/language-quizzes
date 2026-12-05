@@ -4251,8 +4251,8 @@ const VOICE_LANGS=['german','italian','dutch','spanish','japanese'];  // Irish: 
 const SR_CLS = window.SpeechRecognition || window.webkitSpeechRecognition || null;
 function getVoice(lang){
   try{ const o=JSON.parse(localStorage.getItem('lq_voice_'+lang)||'null')||{};
-    return {a:o.a||{n:0,best:0}, b:o.b||{n:0,best:0}};
-  }catch(e){ return {a:{n:0,best:0}, b:{n:0,best:0}}; }
+    return {a:o.a||{n:0,best:0}, b:o.b||{n:0,best:0}, show:o.show!==false};
+  }catch(e){ return {a:{n:0,best:0}, b:{n:0,best:0}, show:true}; }
 }
 function saveVoice(lang,V){ localStorage.setItem('lq_voice_'+lang, JSON.stringify(V)); }
 function startVoiceRound(dir){
@@ -4278,6 +4278,9 @@ function renderVoice(){
     b.onclick=()=>startVoiceRound('b');
     row.appendChild(a); row.appendChild(b);
     app.appendChild(row);
+    const sw=$(`<button class="small" style="margin-top:12px">${V.show?'👁 Word shown while it speaks — click for listen-only (harder)':'🙈 Listen-only — click to also show the word'}</button>`);
+    sw.onclick=()=>{ const VV=getVoice(lang); VV.show=!VV.show; saveVoice(lang,VV); render(); };
+    app.appendChild(sw);
     if(srNote) app.appendChild($(srNote));
     return;
   }
@@ -4304,7 +4307,7 @@ function renderVoice(){
   const dirA = vq.dir==='a';
   const promptLang = dirA ? d.ttsLang : 'en-US';
   const promptText = dirA ? w.t : w.e;
-  card.appendChild($(`<div class="qWord">${dirA ? '🔊 …' : maskPrompt(w.e, w.t, lang)}</div>`));
+  card.appendChild($(`<div class="qWord">${dirA ? (getVoice(lang).show ? '🔊 '+jpDisp(w.t) : '🔊 …') : maskPrompt(w.e, w.t, lang)}</div>`));
   card.appendChild($(`<div class="qHint">${dirA ? `Listen, then say (or type) the <b>English</b> meaning` : lang==='japanese' ? 'Listen, then type the Japanese word in romaji — it becomes hiragana' : `Listen, then type the ${d.name} word — accents optional; nouns need their article`}</div>`));
   const replay=$(`<button class="small" style="display:block;margin:4px auto 10px">🔊 Play again</button>`);
   replay.onclick=()=>speak(promptText, promptLang);

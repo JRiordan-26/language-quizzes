@@ -3222,7 +3222,7 @@ function renderClimb(){
     app.appendChild($(`<span class="backlink" id="back">← Home</span>`));
     app.querySelector('#back').onclick=()=>{ state.screen='home'; render(); };
     app.appendChild($(`<h1>${d.flag} 🪜 50-Word Climb</h1>`));
-    app.appendChild($(`<div class="sub">Start with 5 words. Answer them all correctly and the quiz keeps dealing new words — at least 3, then onward until your first mistake. Miss any and you can retake the set. Climb until all 50 are cleared in a single run. 40% review words, 60% new; words tested here also count as used for the 100-Word Quiz. ${CLIMB_SLOTS} climbs in ${CLIMB_SLOTS/CLIMB_SET} sets of ${CLIMB_SET} (${CLIMB_SLOTS*50/1000},000 words) — word lists never overlap, each set has its own Misses quiz, so switch whenever you lose momentum.</div>`));
+    app.appendChild($(`<div class="sub">Start with 5 words. Answer them all correctly and the quiz keeps dealing new words — at least 3, then onward until your first mistake. Miss any and you can retake the set. Climb until all 50 are cleared in a single run. Every climb gets its own words — a word never appears in two numbered climbs; words tested here also count as used for the 100-Word Quiz. ${CLIMB_SLOTS} climbs in ${CLIMB_SLOTS/CLIMB_SET} sets of ${CLIMB_SET} (${CLIMB_SLOTS*50/1000},000 words) — word lists never overlap, each set has its own Misses quiz, so switch whenever you lose momentum.</div>`));
     app.appendChild(makeClimbSlotRow(lang, curClimbSlot()));
     {
       const set=curClimbSet();

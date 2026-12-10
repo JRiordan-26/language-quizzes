@@ -2550,15 +2550,18 @@ function getHundred(lang){
 function saveHundred(lang,H){ localStorage.setItem('lq_hundred_'+lang, JSON.stringify(H)); }
 function hSetInfo(H){ return H.phase===2 ? {size:20,count:5} : {size:10,count:10}; }
 function hSetIdx(H){ const {size}=hSetInfo(H); return [...Array(size).keys()].map(k=>H.tr*size+k); }
-// Shared list builder for the 100-Word Quiz and the 50-Word Climb: 40% repeats
-// (daily history first, then words from completed quizzes of either kind),
-// 60% new. Words active or tested in EITHER quiz never come back as "new".
-function buildMasteryList(lang, size){
+// Shared list builder for the 100-Word Quiz and the 50-Word Climb.
+// 100-Word Quiz: 40% repeats (daily history first, then words from completed
+// quizzes of either kind), 60% new.
+// Climb (forClimb): 10% review words — the attempted words with the WORST
+// retention (last-10 first), which may deliberately come from earlier climbs —
+// and 90% new. Words active or tested in EITHER quiz never come back as "new".
+function buildMasteryList(lang, size, forClimb){
   const key=t=>stripArticle(foldTxt(t));
   const learned=getLearned(lang);
   const H=getHundred(lang);
   const Ls=climbSlots(lang);
-  const nRep=Math.round(size*0.4);
+  const nRep=Math.round(size*(forClimb?0.1:0.4));
   const pastSet=new Set([...H.past.flat(), ...Ls.flatMap(L=>[...L.past.flat(), ...L.tested])].map(key));
   // Disjoint climbs: a word that has ever been in ANY numbered climb (past,
   // tested or current) never enters another one. Review words may only come
@@ -2575,8 +2578,19 @@ function buildMasteryList(lang, size){
     ...customUnitsFor(lang).flatMap(u=>u.items||[])].filter(it=>it&&it.t&&it.e);
   const gloss=new Map();
   for(const it of pool){ const k=key(it.t); if(k&&!gloss.has(k)) gloss.set(k,it); }
-  // 40% repeats: daily-tested words first (lowest success rate first), then past-quiz words
   const reps=[];
+  if(forClimb){
+    // 10% review: hardest attempted words first (worst last-10 retention,
+    // ties → more attempts). These MAY come from earlier climbs — that is the
+    // point. Perfect-score words don't count as "difficulty".
+    for(const w of retPool(lang)){
+      if(reps.length>=nRep) break;
+      if(used.has(w.k)||learned.has(w.t)) continue;
+      if(w.p10>=100 && w.plt>=100) continue;
+      used.add(w.k); reps.push({t:w.t,e:w.e,r:1});
+    }
+  } else {
+  // 40% repeats: daily-tested words first (lowest success rate first), then past-quiz words
   const daily=Object.entries(D.stats).sort((a,b)=>wordRate(a[1])-wordRate(b[1]));
   for(const [t,s] of daily){
     if(reps.length>=nRep) break;
@@ -2592,7 +2606,8 @@ function buildMasteryList(lang, size){
       used.add(k); reps.push({t:g.t,e:g.e,r:1});
     }
   }
-  // 60% new words (more if the repeat pool ran short)
+  }
+  // new words fill the rest (more if the repeat/review pool ran short)
   const dailySet=new Set(Object.keys(D.stats).map(key));
   const out=[...reps];
   for(const it of pool){
@@ -3071,6 +3086,7 @@ function climbDedupe(lang){
     if(L.ms) continue;
     for(let i=0;i<L.list.length;i++){
       const k=key(L.list[i].t);
+      if(L.list[i].r && !seen.has(k)){ seen.add(k); continue; }   // intentional review word — may repeat an old climb
       if(!seen.has(k) && !pastAll.has(k)){ seen.add(k); continue; }
       while(pi<pool.length && (usedAll.has(key(pool[pi].t))||seen.has(key(pool[pi].t)))) pi++;
       if(pi>=pool.length) return;
@@ -3222,7 +3238,7 @@ function renderClimb(){
     app.appendChild($(`<span class="backlink" id="back">← Home</span>`));
     app.querySelector('#back').onclick=()=>{ state.screen='home'; render(); };
     app.appendChild($(`<h1>${d.flag} 🪜 50-Word Climb</h1>`));
-    app.appendChild($(`<div class="sub">Start with 5 words. Answer them all correctly and the quiz keeps dealing new words — at least 3, then onward until your first mistake. Miss any and you can retake the set. Climb until all 50 are cleared in a single run. Every climb gets its own words — a word never appears in two numbered climbs; words tested here also count as used for the 100-Word Quiz. ${CLIMB_SLOTS} climbs in ${CLIMB_SLOTS/CLIMB_SET} sets of ${CLIMB_SET} (${CLIMB_SLOTS*50/1000},000 words) — word lists never overlap, each set has its own Misses quiz, so switch whenever you lose momentum.</div>`));
+    app.appendChild($(`<div class="sub">Start with 5 words. Answer them all correctly and the quiz keeps dealing new words — at least 3, then onward until your first mistake. Miss any and you can retake the set. Climb until all 50 are cleared in a single run. Each new climb is 90% new words plus 10% review — your hardest words (worst retention first), deliberately brought back even if an older climb had them; the new words never repeat across climbs. Words tested here also count as used for the 100-Word Quiz. ${CLIMB_SLOTS} climbs in ${CLIMB_SLOTS/CLIMB_SET} sets of ${CLIMB_SET} (${CLIMB_SLOTS*50/1000},000 words) — word lists never overlap, each set has its own Misses quiz, so switch whenever you lose momentum.</div>`));
     app.appendChild(makeClimbSlotRow(lang, curClimbSlot()));
     {
       const set=curClimbSet();
@@ -3283,7 +3299,7 @@ function renderClimb(){
       }
       card.appendChild($(`<div style="line-height:1.6">${L.n?`🏁 Completed so far: <b>${L.n}</b>.<br>`:''}${climbTotalTested(lang)?`<span class="pill">${climbTotalTested(lang)} tested across all climbs</span><br>`:''}Ready for a ${L.n?'new':''} climb? The 50-word list is built when you start.</div>`));
       const go=$(`<button class="primary" style="margin-top:14px">▶ Start ${L.n?'a new':'the'} climb</button>`);
-      go.onclick=()=>{ const LL=getClimb(lang); LL.list=buildMasteryList(lang,50); LL.used=5; LL.tested=[];
+      go.onclick=()=>{ const LL=getClimb(lang); LL.list=buildMasteryList(lang,50,true); LL.used=5; LL.tested=[];
         saveClimb(lang,LL); state.climbLang=lang; startClimbRound(); };
       card.appendChild(go);
     } else {

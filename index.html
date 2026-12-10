@@ -3378,6 +3378,19 @@ function renderClimb(){
         mo=$(`<button class="primary" style="margin-top:16px;margin-left:10px;background:var(--card2);color:var(--text);border:2px solid var(--accent)">🎯 Only the ${lm} missed</button>`);
         mo.onclick=startClimbMissRound;
       }
+      // Re-drill the exact set of the miss round just finished — right or
+      // wrong, the same words again. Hidden when it would equal "Only the
+      // N missed" (nothing was answered correctly).
+      let sa=null;
+      if(lq.last && lq.last.length && lq.last.length!==lm){
+        sa=$(`<button class="primary" style="margin-top:16px;margin-left:10px;background:var(--card2);color:var(--text);border:2px solid var(--accent)">🔁 Retake — same ${lq.last.length}</button>`);
+        const again=lq.last.map(x=>({t:x.t,e:x.e}));
+        sa.onclick=()=>{
+          state.lq={mode:'q', phase:'missonly', items:shuffle([...again]), queue:[], pos:0,
+                    mistakes:0, nOk:0, added:0, extIdx:-1, wrong:[]};
+          render();
+        };
+      }
       const sw=$(`<button class="small" style="margin-top:16px;margin-left:10px">🪜 Other climbs</button>`);
       sw.onclick=()=>{ state.lq=null; render(); };
       const qt=$(`<button class="small" style="margin-top:16px;margin-left:10px">✕ Quit for now</button>`);
@@ -3388,7 +3401,7 @@ function renderClimb(){
         ra.onclick=()=>{ const LL=getClimb(lang); LL.removed=[]; saveClimb(lang,LL); render(); };
         card.appendChild($(`<div></div>`)).appendChild(ra);
       }
-      card.appendChild(rt); if(mo) card.appendChild(mo);
+      card.appendChild(rt); if(sa) card.appendChild(sa); if(mo) card.appendChild(mo);
       card.appendChild(sw); card.appendChild(qt);
       setTimeout(()=>rt.focus(),50);
     }
@@ -3482,7 +3495,7 @@ function renderClimb(){
         if(lq.pos<lq.items.length){ render(); return; }
         const LL=getClimb(lang);
         LL.lastMiss=[...lq.wrong]; saveClimb(lang,LL);   // the still-missed subset
-        state.lq={mode:'end',
+        state.lq={mode:'end', last:lq.items.map(x=>({t:x.t,e:x.e})),   // the set just drilled — for "same N again"
           headline: lq.wrong.length ? '🎯 Missed-words round done' : '🎉 All previous misses cleared!',
           detail:`You got <b>${lq.nOk} / ${lq.items.length}</b>.${lq.wrong.length?`<br><b>${lq.wrong.length}</b> still missed.`:''}<br>This was practice — climbing still needs the full set in one run.`};
         render(); return;

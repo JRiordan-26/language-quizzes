@@ -8275,8 +8275,8 @@ window.QUIZ_DUO_LIST.push({ lang: "italian", course: { id: "duo_it", title: "Duo
     {"t": "studiare", "e": "to study"},
     {"t": "ti piacciono", "e": "you like (several things, informal: ti piacciono)"},
     {"t": "ti piace", "e": "you like (one thing, informal: ti piace)"},
-    {"t": "tutte", "e": "all / everyone"},
-    {"t": "tutti", "e": "all / everybody / everyone"}
+    {"t": "tutte", "e": "all / everyone (feminine plural group)"},
+    {"t": "tutti", "e": "all / everybody / everyone (masculine or mixed group)"}
   ]},
   { id: "duo_it_u40", type: "vocab", title: "Vocab: Unit 40 \u00b7 Chores \u2014 Discuss household chores", items: [
     {"t": "asciugare", "e": "to dry"},
@@ -8799,7 +8799,7 @@ window.QUIZ_DUO_LIST.push({ lang: "italian", course: { id: "duo_it", title: "Duo
     {"t": "sarà", "e": "he/she/it will be"},
     {"t": "sarò", "e": "I will be (io sarò)"},
     {"t": "lo spumante", "e": "sparkling wine"},
-    {"t": "tutti", "e": "all / everybody / everyone"},
+    {"t": "tutti", "e": "all / everybody / everyone (masculine or mixed group)"},
     {"t": "la vacanza", "e": "holiday"}
   ]},
   { id: "duo_it_u62", type: "vocab", title: "Vocab: Unit 62 \u00b7 Trip \u2014 Talk about other cultures", items: [
@@ -9240,7 +9240,7 @@ window.QUIZ_DUO_LIST.push({ lang: "italian", course: { id: "duo_it", title: "Duo
     {"t": "sicuramente", "e": "certainly / surely (from sicuro)"},
     {"t": "sorpreso", "e": "surprised"},
     {"t": "sorridere", "e": "to smile"},
-    {"t": "tutte", "e": "all / everyone"}
+    {"t": "tutte", "e": "all / everyone (feminine plural group)"}
   ]},
   { id: "duo_it_u81", type: "vocab", title: "Vocab: Unit 81 \u00b7 Redecorate \u2014 Clean up the house", items: [
     {"t": "bagnato", "e": "wet"},
@@ -9260,7 +9260,7 @@ window.QUIZ_DUO_LIST.push({ lang: "italian", course: { id: "duo_it", title: "Duo
     {"t": "settanta", "e": "seventy"},
     {"t": "il tavolino", "e": "coffee table / small table"},
     {"t": "la tazzina", "e": "small cup / espresso cup"},
-    {"t": "tutta", "e": "all / whole (feminine)"},
+    {"t": "tutta", "e": "all / whole (feminine singular)"},
     {"t": "tutto", "e": "everything / all (masculine)"},
     {"t": "il vaso", "e": "vase / pot"}
   ]},

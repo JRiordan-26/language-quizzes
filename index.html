@@ -2664,14 +2664,36 @@ function diagArtRule(lang, art, noun){
   }
   return '';
 }
-function diagCause(lang, typed, correct){
+function diagCause(lang, typed, correct, glossE, map){
   const T=diagArtSplit(lang,typed), C=diagArtSplit(lang,correct);
   const tf=foldTxt(T[1]), cf=foldTxt(C[1]);
+  const sq=s=>s.replace(/(.)\1+/g,'$1');
   if(cf && tf===cf && C[0] && T[0].toLowerCase()!==C[0].toLowerCase()){
     const rule=diagArtRule(lang, C[0].toLowerCase(), C[1]);
     return (T[0]?`You put “${T[0]}”, but it’s “${correct}”. `:`The article is part of the answer — “${correct}”. `)+rule;
   }
   if(!tf||!cf) return '';
+  // typed a DIFFERENT real word from the course — explain both, and how they relate
+  if(map && tf!==cf){
+    const other=map.get(tf);
+    if(other && other.e){
+      let rel='';
+      if((lang==='italian'||lang==='spanish') && tf.length>1 && cf.length>1 && tf.slice(0,-1)===cf.slice(0,-1)){
+        const te=tf.slice(-1), ce=cf.slice(-1);
+        if((te==='o'&&ce==='a')||(te==='a'&&ce==='o')) rel=`Same word, different gender: “-o” is the masculine form, “-a” the feminine — the gloss asked for ${ce==='a'?'the feminine':'the masculine'}.`;
+        else if((te==='i'&&ce==='e')||(te==='e'&&ce==='i')) rel=`Same word in the plural: “-i” masculine/mixed, “-e” feminine — here it’s ${ce==='e'?'a feminine':'a masculine/mixed'} group.`;
+        else if((te==='o'&&ce==='i')||(te==='a'&&ce==='e')) rel=`You gave the singular — the asked form is the plural.`;
+        else if((te==='i'&&ce==='o')||(te==='e'&&ce==='a')) rel=`You gave the plural — the asked form is the singular.`;
+      }
+      if(!rel && sq(tf)===sq(cf)) rel=`Only the double letters tell them apart!`;
+      if(!rel){
+        const wset=s=>new Set(foldTxt(s||'').split(/[^a-z]+/).filter(x=>x.length>=3&&!['the','and','you','for','with','that','your'].includes(x)));
+        const A=wset(other.e), hit=[...wset(glossE)].find(x=>A.has(x));
+        if(hit) rel=`The meanings overlap (“${hit}”) — the quiz wanted the word glossed “${glossE}”.`;
+      }
+      return `That’s a real word too — “${other.t}” means “${other.e}”. The asked word is “${correct}”. ${rel}`.trim();
+    }
+  }
   for(const [en,it] of (DIAG_SUF[lang]||[])){
     const enF=foldTxt(en), itF=foldTxt(it);
     if(cf.endsWith(itF) && tf.endsWith(enF) && !tf.endsWith(itF)){
@@ -2679,7 +2701,6 @@ function diagCause(lang, typed, correct){
         return `English habit! Not “-${en}” — in ${DATA[lang].name} it’s “-${it}”: ${C[1]}.`;
     }
   }
-  const sq=s=>s.replace(/(.)\1+/g,'$1');
   if(sq(tf)===sq(cf) && tf!==cf){
     const dbl=[...new Set((C[1].toLowerCase().match(/(.)\1/g)||[]))].join(', ');
     return `Double letters: it’s “${C[1]}”${dbl?` — ${dbl}`:''}. ${lang==='italian'?'Italian doubles are pronounced long and can change the word (pala “shovel” vs palla “ball”).':'The doubling is part of the spelling — say it long to remember it.'}`;
@@ -2738,7 +2759,8 @@ function diagnoseAnswer(lang, typed, correct, glossE){
     if(!DIAG_LANGS.includes(lang)) return '';
     const c=String(correct||'').split('/')[0].trim(); if(!c) return '';
     const lines=[];
-    const cause=diagCause(lang, String(typed||'').trim(), c);
+    let map=null; try{ map=vocabMap(lang); }catch(e){}
+    const cause=diagCause(lang, String(typed||'').trim(), c, glossE, map);
     if(cause) lines.push('💡 '+cause);
     for(const x of diagInsights(lang, c, glossE)) lines.push(x);
     if(!lines.length) return '';

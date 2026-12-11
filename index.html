@@ -1902,6 +1902,7 @@ function renderQuiz(){
     else head = `✘ Not quite — it's “${jpDisp(q.answer)}”`;
     fb.appendChild($(`<div style="font-weight:600; color:${right?'var(--good)':'var(--bad)'}">${head}</div>`));
     fb.appendChild($(`<div class="expl">${revealWord(state.lang, q.item.t)} = ${q.item.e}${pluralNote(state.lang, q.item.t)}${composeTipLine(state.lang, q.item.t)}</div>`));
+    if(!right){ const dg=diagnoseAnswer(state.lang, typed, q.answer, q.item.e); if(dg) fb.appendChild($(dg)); }
     if(window.speechSynthesis) speak(q.item.t, d.ttsLang);
     const learned = getLearned(state.lang);
     if(!learned.has(vocabId(q.item))){
@@ -2391,6 +2392,7 @@ function renderDaily(){
       const fb=$(`<div class="feedback"></div>`);
       fb.appendChild($(`<div style="font-weight:600;color:${ok?'var(--good)':'var(--bad)'}">${ok?'✔ Correct!':artMiss?'✘ Right word, but the article (gender) is wrong or missing — it\'s “'+w.t+'”':'✘ It\'s “'+w.t+'”'}</div>`));
       fb.appendChild($(`<div class="expl">${revealWord(lang, w.t)} = ${w.e}${pluralNote(lang, w.t)}${composeTipLine(lang, w.t)}</div>`));
+      if(!ok){ const dg=diagnoseAnswer(lang, inp.value, w.t, w.e); if(dg) fb.appendChild($(dg)); }
       if(window.speechSynthesis) speak(w.t, d.ttsLang);
       const next=$(`<button class="primary" style="margin-top:12px">Next →</button>`);
       next.onclick=()=>{
@@ -2534,6 +2536,210 @@ function renderDailyHist(){
     wCard.appendChild(row);
   }
   app.appendChild(wCard);
+}
+
+// ---------- 🩺 Error-diagnosis engine ----------
+// On a wrong typed answer: classify the CAUSE of the error (wrong/missing
+// article + the rule, English-habit suffix like -ible for -ibile, missing
+// double consonants, gender/number agreement endings, one-letter typos) and
+// add word INSIGHTS (compound breakdown, derivational suffixes, English
+// cognates, mnemonics). Pure rules — no lookups beyond the app’s own vocab.
+const DIAG_LANGS=['italian','spanish','german','dutch'];
+function levDist(a,b){
+  a=foldTxt(a); b=foldTxt(b);
+  if(a===b) return 0;
+  if(Math.abs(a.length-b.length)>3) return 9;
+  let prev=[...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){
+    const cur=[i];
+    for(let j=1;j<=b.length;j++) cur[j]=Math.min(prev[j]+1, cur[j-1]+1, prev[j-1]+(a[i-1]===b[j-1]?0:1));
+    prev=cur;
+  }
+  return prev[b.length];
+}
+// English-interference endings: [what English habit types, what the language wants]
+const DIAG_SUF={
+  italian:[['ible','ibile'],['able','abile'],['tion','zione'],['sion','sione'],['ty','ta'],['ous','oso'],['ence','enza'],['ance','anza'],['ism','ismo'],['ary','ario'],['ure','ura'],['ive','ivo'],['ly','mente']],
+  spanish:[['tion','cion'],['ty','dad'],['ous','oso'],['ence','encia'],['ance','ancia'],['ism','ismo'],['ary','ario'],['ure','ura'],['ive','ivo'],['ly','mente']]
+};
+// target-suffix → English-suffix cognate bridges (verified against the gloss)
+const DIAG_COG={
+  italian:[['zione','tion'],['sione','sion'],['ibile','ible'],['abile','able'],['mente','ly'],['enza','ence'],['anza','ance'],['ista','ist'],['ismo','ism'],['ario','ary'],['ura','ure'],['ente','ent'],['ante','ant'],['ivo','ive'],['iva','ive'],['ico','ic'],['ica','ic'],['oso','ous'],['osa','ous'],['ale','al'],['tà','ty']],
+  spanish:[['ción','tion'],['sión','sion'],['ible','ible'],['able','able'],['mente','ly'],['encia','ence'],['ancia','ance'],['ista','ist'],['ismo','ism'],['ario','ary'],['ura','ure'],['ente','ent'],['ante','ant'],['ivo','ive'],['iva','ive'],['ico','ic'],['ica','ic'],['oso','ous'],['osa','ous'],['dad','ty'],['tad','ty'],['al','al']]
+};
+// derivational / evaluative suffixes — shown when the base word is in the vocab
+const DIAG_DIM={
+  italian:[['issimo','as … as can be'],['issima','as … as can be'],['etto','little'],['etta','little'],['ino','little'],['ina','little'],['one','big'],['accio','nasty']],
+  spanish:[['ísimo','extremely'],['ísima','extremely'],['ito','little'],['ita','little'],['illo','little'],['illa','little'],['azo','huge']],
+  german:[['chen','little — always das'],['lein','little — always das']],
+  dutch:[['tje','little — always het'],['je','little — always het']]
+};
+// curated derivations for words whose parts are NOT standalone vocab words
+// (fossilised Latin roots, fused compounds) — checked before the auto-splitter
+const DIAG_ROOTS={ italian:{
+  'dentifricio':'denti (teeth) + Latin fricare “to rub” — a tooth-rubber. Same root as English friction. (-fricio survives only in this word.)',
+  'frigorifero':'Latin frigus (cold) + ferre (to carry) — a cold-carrier. Cousin of English frigid.',
+  'asciugamano':'asciuga (it dries) + mano (hand) — verb+noun compounds name tools in Italian.',
+  'cacciavite':'caccia (it hunts/chases) + vite (screw) — the screw-chaser: a screwdriver.',
+  'aspirapolvere':'aspira (it sucks in) + polvere (dust) — the dust-sucker: a vacuum cleaner.',
+  'marciapiede':'marcia (march/walk) + piede (foot) — where feet march: the pavement.',
+  'portafoglio':'porta (it carries) + foglio (sheet/leaf of paper) — a paper-carrier: wallet.',
+  'portachiavi':'porta (it carries) + chiavi (keys) — keyring.',
+  'apriscatole':'apri (it opens) + scatole (cans/boxes) — can-opener.',
+  'colazione':'from Latin collatio, a “bringing together” of food — same root as English collation.',
+  'ristorante':'from ristorare “to restore” — where you restore yourself. English restaurant has the same story (French restaurer).',
+  'ospedale':'from Latin hospitale “guest house” — same root as English hospital, hotel AND hostel.',
+  'farmacia':'from Greek pharmakon (drug) — English pharmacy, same word.',
+  'parrucchiere':'from parrucca (wig) — the wig-maker became the hairdresser.',
+  'ferrovia':'ferro (iron) + via (road) — the iron road: railway.',
+  'capolavoro':'capo (head/chief) + lavoro (work) — the chief work: masterpiece.',
+  'arcobaleno':'arco (arch/bow) + baleno (flash of lightning) — the flash-bow: rainbow.',
+  'pomodoro':'pomo d’oro — “golden apple”: what Italians called the first (yellow) tomatoes.'
+}};
+const DIAG_MNEMO={ italian:{
+  'uomo':'irregular plural: l’uomo → gli uomini.',
+  'ginocchio':'body-part pair: il ginocchio → le ginocchia — Latin neuters go feminine in the plural (braccia, dita, uova).',
+  'braccio':'il braccio → le braccia — Latin-neuter pair, feminine in the plural.',
+  'uovo':'l’uovo → le uova — one egg masculine, the eggs feminine.',
+  'tutti':'“tutti frutti” = ALL the fruits — tutti is everyone / all (masculine or mixed).',
+  'molto':'as “very” molto never changes; as “many” it agrees — molti amici, molte amiche.',
+  'nessuno':'nessuno shortens like un/uno: nessun problema, nessuno studente, nessuna casa.',
+  'piacere':'backwards verb: mi piace la pizza = pizza pleases me — the thing liked is the subject.',
+  'bello':'before its noun bello copies the article il/lo/l’/la: bel libro, bello studente, bell’amico, bella casa.',
+  'buono':'before its noun buono works like un/uno/una: buon giorno, buono studente, buona sera.',
+  'quello':'quello copies the article: quel libro, quello studente, quell’amico, quella casa.',
+  'stare':'stare = states & health (sto bene); essere = identity (sono avvocato).',
+  'sapere':'sapere = know facts / how-to; conoscere = know people & places.',
+  'cornetto':'corno + -etto = “little horn” — the croissant’s shape.'
+}};
+// split "il libro" → ['il','libro'] using the language's own article list
+function diagArtSplit(lang, s){
+  const arts={italian:["l'","un'",'gli','uno','una','il','lo','la','le','un','i'],
+              german:['eine','der','die','das','ein'],
+              dutch:['het','een','de'],
+              spanish:['unos','unas','los','las','una','el','la','un']}[lang]||[];
+  const t=String(s||'').trim();
+  const low=t.toLowerCase();
+  for(const a of arts){
+    if(a.endsWith("'")){ if(low.startsWith(a)||low.startsWith(a.replace("'","’"))) return [a, t.slice(a.length).trim()]; }
+    else if(low.startsWith(a+' ')) return [a, t.slice(a.length+1).trim()];
+  }
+  return ['', t];
+}
+function diagArtRule(lang, art, noun){
+  if(lang==='italian'){
+    const R={
+      'lo':'LO goes before masculine nouns starting with s+consonant, z, gn, ps, pn, x or y — lo studente, lo zio (plural GLI).',
+      'gli':'GLI is the plural of LO and L’ — masculine nouns starting with a vowel, s+consonant, z, gn or ps: gli studenti, gli amici.',
+      "l'":'L’ goes before any singular noun starting with a vowel — l’amico, l’ora.',
+      'il':'IL is for masculine nouns starting with a plain consonant — il libro (plural I).',
+      'i':'I is the plural of IL — plain-consonant masculine nouns: i libri.',
+      'la':'LA is for feminine nouns — la casa (plural LE; before a vowel it becomes L’).',
+      'le':'LE is the plural of LA / feminine L’ — le case, le ore.',
+      'uno':'UNO before masculine s+consonant, z, gn or ps — uno studente, uno zio.',
+      'un':'UN for masculine nouns, even before vowels, never with an apostrophe — un amico.',
+      "un'":'UN’ only before FEMININE vowel-starting nouns — un’amica.',
+      'una':'UNA for feminine consonant-starting nouns — una casa.'};
+    return R[art]||'';
+  }
+  if(lang==='german'){
+    const sfx=[['ung','-ung nouns are always DIE (feminine)'],['heit','-heit nouns are always DIE'],['keit','-keit nouns are always DIE'],['schaft','-schaft nouns are always DIE'],['ion','-ion nouns are always DIE'],['tät','-tät nouns are always DIE'],['chen','-chen diminutives are always DAS'],['lein','-lein diminutives are always DAS'],['ismus','-ismus nouns are always DER']];
+    for(const [s,r] of sfx) if(foldTxt(noun).endsWith(foldTxt(s))) return r+'.';
+    return `German gender isn’t guessable — learn the article as part of the word: “${art} ${noun}”.`;
+  }
+  if(lang==='spanish'){
+    const R={'el':'-o nouns are usually EL; watch the trap: feminine nouns starting with stressed á- take EL in the singular (el agua → las aguas).',
+             'la':'-a, -ción, -dad, -tad and -umbre nouns are usually LA.',
+             'los':'LOS for masculine plurals.','las':'LAS for feminine plurals.'};
+    return R[art]||'';
+  }
+  if(lang==='dutch'){
+    const R={'het':'HET for diminutives (-je) and many neuters — memorise it with the noun; plurals are ALWAYS de.',
+             'de':'DE for most nouns and for every plural (het boek → de boeken).'};
+    return R[art]||'';
+  }
+  return '';
+}
+function diagCause(lang, typed, correct){
+  const T=diagArtSplit(lang,typed), C=diagArtSplit(lang,correct);
+  const tf=foldTxt(T[1]), cf=foldTxt(C[1]);
+  if(cf && tf===cf && C[0] && T[0].toLowerCase()!==C[0].toLowerCase()){
+    const rule=diagArtRule(lang, C[0].toLowerCase(), C[1]);
+    return (T[0]?`You put “${T[0]}”, but it’s “${correct}”. `:`The article is part of the answer — “${correct}”. `)+rule;
+  }
+  if(!tf||!cf) return '';
+  for(const [en,it] of (DIAG_SUF[lang]||[])){
+    const enF=foldTxt(en), itF=foldTxt(it);
+    if(cf.endsWith(itF) && tf.endsWith(enF) && !tf.endsWith(itF)){
+      if(levDist(tf.slice(0,-enF.length), cf.slice(0,-itF.length))<=1)
+        return `English habit! Not “-${en}” — in ${DATA[lang].name} it’s “-${it}”: ${C[1]}.`;
+    }
+  }
+  const sq=s=>s.replace(/(.)\1+/g,'$1');
+  if(sq(tf)===sq(cf) && tf!==cf){
+    const dbl=[...new Set((C[1].toLowerCase().match(/(.)\1/g)||[]))].join(', ');
+    return `Double letters: it’s “${C[1]}”${dbl?` — ${dbl}`:''}. ${lang==='italian'?'Italian doubles are pronounced long and can change the word (pala “shovel” vs palla “ball”).':'The doubling is part of the spelling — say it long to remember it.'}`;
+  }
+  const V={italian:{o:'masculine singular',a:'feminine singular',i:'masculine / mixed plural',e:'feminine plural (or an -e noun)'},
+           spanish:{o:'masculine singular',a:'feminine singular'}}[lang];
+  if(V && tf.length>1 && tf.slice(0,-1)===cf.slice(0,-1) && V[tf.slice(-1)] && V[cf.slice(-1)] && tf.slice(-1)!==cf.slice(-1))
+    return `Agreement ending: “-${cf.slice(-1)}” here (${V[cf.slice(-1)]}), not “-${tf.slice(-1)}” (${V[tf.slice(-1)]}).`;
+  const dd=levDist(tf,cf);
+  if(dd===1) return `One letter off: you wrote “${T[1]}”, it’s “${C[1]}”.`;
+  if(dd===2 && cf.length>=6) return `Close — two letters off: “${C[1]}”.`;
+  return '';
+}
+function diagInsights(lang, correct, glossE){
+  const out=[];
+  const C=diagArtSplit(lang, correct);
+  const word=C[1], wf=foldTxt(word), raw=word.toLowerCase();
+  const gShort=e=>String(e||'').split('/')[0].split('(')[0].trim();
+  let map=null; try{ map=vocabMap(lang); }catch(e){}
+  let compound=false;
+  const root=(DIAG_ROOTS[lang]||{})[wf];
+  if(root){ out.push('🧩 '+root); compound=true; }
+  if(map && !compound && wf.length>=8 && !wf.includes(' ')){
+    let best=null;
+    for(let i=4;i<=wf.length-4;i++){
+      const a=map.get(wf.slice(0,i)), b=map.get(wf.slice(i));
+      if(a&&b&&a.e&&b.e){ const sc=Math.min(i,wf.length-i); if(!best||sc>best.sc) best={a,b,sc}; }
+    }
+    if(best){ out.push(`🧩 ${word} = ${best.a.t} (${gShort(best.a.e)}) + ${best.b.t} (${gShort(best.b.e)})`); compound=true; }
+  }
+  if(map && !compound && !wf.includes(' ')){
+    for(const [suf,mean] of (DIAG_DIM[lang]||[])){
+      const sf=foldTxt(suf);
+      if(wf.length>sf.length+2 && wf.endsWith(sf)){
+        let base=null;
+        for(const end of ['o','a','e','en','']){ const hit=map.get(wf.slice(0,-sf.length)+end); if(hit&&hit.e){ base=hit; break; } }
+        if(base){ out.push(`🧩 ${word} = ${base.t} (${gShort(base.e)}) + -${suf} (${mean})`); break; }
+      }
+    }
+  }
+  for(const [its,ens] of [...(DIAG_COG[lang]||[])].sort((x,y)=>y[0].length-x[0].length)){
+    if(raw.endsWith(its)){
+      const cand=foldTxt(raw.slice(0,-its.length))+ens;
+      const gw=foldTxt(glossE||'').split(/[^a-z]+/).filter(x=>x.length>=4);
+      const hit=gw.find(g=>g===cand || (g.length>=5&&cand.length>=5&&levDist(g,cand)<=2));
+      if(hit) out.push(`🔗 English cousin: ${word} ↔ “${hit}” (-${its} = -${ens})`);
+      break;
+    }
+  }
+  const mn=(DIAG_MNEMO[lang]||{})[wf]||(DIAG_MNEMO[lang]||{})[stripArticle(foldTxt(correct))];
+  if(mn) out.push('🧠 '+mn);
+  return out.slice(0,2);
+}
+function diagnoseAnswer(lang, typed, correct, glossE){
+  try{
+    if(!DIAG_LANGS.includes(lang)) return '';
+    const c=String(correct||'').split('/')[0].trim(); if(!c) return '';
+    const lines=[];
+    const cause=diagCause(lang, String(typed||'').trim(), c);
+    if(cause) lines.push('💡 '+cause);
+    for(const x of diagInsights(lang, c, glossE)) lines.push(x);
+    if(!lines.length) return '';
+    return `<div class="expl" style="margin-top:8px;border-left:3px solid var(--accent);padding:2px 0 2px 10px;text-align:left">${lines.join('<br>')}</div>`;
+  }catch(e){ return ''; }
 }
 
 // ---------- 100-Word Quiz (German & Italian) ----------
@@ -2740,6 +2946,7 @@ function renderHundred(){
     const fb=$(`<div class="feedback"></div>`);
     fb.appendChild($(`<div style="font-weight:600;color:${ok?'var(--good)':'var(--bad)'}">${ok?'✔ Correct!':artMiss?'✘ Right word, but the article (gender) is wrong or missing — it\'s “'+w.t+'”':'✘ It\'s “'+w.t+'”'}</div>`));
     fb.appendChild($(`<div class="expl">${revealWord(lang, w.t)} = ${w.e}${pluralNote(lang, w.t)}${composeTipLine(lang, w.t)}</div>`));
+    if(!ok){ const dg=diagnoseAnswer(lang, inp.value, w.t, w.e); if(dg) fb.appendChild($(dg)); }
     if(window.speechSynthesis) speak(w.t, d.ttsLang);
     const next=$(`<button class="primary" style="margin-top:12px">${hq.pos+1<hq.order.length?'Next →':'Finish pass'}</button>`);
     next.onclick=()=>{
@@ -3457,6 +3664,7 @@ function renderClimb(){
     const fb=$(`<div class="feedback"></div>`);
     fb.appendChild($(`<div style="font-weight:600;color:${ok?'var(--good)':'var(--bad)'}">${ok?'✔ Correct!':rev?'✘ It means “'+w.e+'”':artMiss?'✘ Right word, but the article (gender) is wrong or missing — it\'s “'+w.t+'”':'✘ It\'s “'+jpDisp(w.t)+'”'}</div>`));
     fb.appendChild($(`<div class="expl">${revealWord(lang, w.t)} = ${w.e}${pluralNote(lang, w.t)}${composeTipLine(lang, w.t)}</div>`));
+    if(!ok && !rev){ const dg=diagnoseAnswer(lang, inp.value, w.t, w.e); if(dg) fb.appendChild($(dg)); }
     if(!rev && window.speechSynthesis) speak(w.t, d.ttsLang);
     const endRound=()=>{
       const LL=getClimb(lang);
@@ -3826,6 +4034,7 @@ function ipQuestion(cfg){
     const fb=$(`<div class="feedback"></div>`);
     fb.appendChild($(`<div style="font-weight:600;color:${ok?'var(--good)':'var(--bad)'}">${ok?'✔ Correct!':'✘ It\'s “'+jpDisp(w.t)+'”'}</div>`));
     fb.appendChild($(`<div class="expl" style="font-size:1.05rem">${revealWord(cfg.lang, w.t)} = ${w.e}${composeTipLine(cfg.lang, w.t)}</div>`));
+    if(!ok){ const dg=diagnoseAnswer(cfg.lang, inp.value, w.t, w.e); if(dg) fb.appendChild($(dg)); }
     if(cfg.extraFeedback) fb.appendChild($(`<div>${cfg.extraFeedback(w)}</div>`));
     if(window.speechSynthesis) speak(w.t, d.ttsLang);
     const next=$(`<button class="primary" style="margin-top:12px">${cfg.pos+1<cfg.count?'Next →':'Finish'}</button>`);
@@ -4351,6 +4560,7 @@ function renderVoice(){
     const fb=$(`<div class="feedback"></div>`);
     fb.appendChild($(`<div style="font-weight:600;color:${ok?'var(--good)':'var(--bad)'}">${ok?'✔ Correct!':'✘ Not quite'}${note?` <span style="color:var(--muted);font-weight:400">${note}</span>`:''}</div>`));
     fb.appendChild($(`<div class="expl">${revealWord(lang, w.t)} = ${w.e}${composeTipLine(lang, w.t)}</div>`));
+    if(!ok && !dirA){ const dg=diagnoseAnswer(lang, inp.value, w.t, w.e); if(dg) fb.appendChild($(dg)); }
     if(!dirA && window.speechSynthesis) speak(w.t, d.ttsLang);
     const next=$(`<button class="primary" style="margin-top:10px">${vq.pos+1>=vq.items.length?'Finish round':'Next →'}</button>`);
     next.onclick=()=>{ vq.pos++; render(); };

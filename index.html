@@ -2559,13 +2559,17 @@ function levDist(a,b){
 }
 // English-interference endings: [what English habit types, what the language wants]
 const DIAG_SUF={
-  italian:[['ible','ibile'],['able','abile'],['tion','zione'],['sion','sione'],['ty','ta'],['ous','oso'],['ence','enza'],['ance','anza'],['ism','ismo'],['ary','ario'],['ure','ura'],['ive','ivo'],['ly','mente']],
-  spanish:[['tion','cion'],['ty','dad'],['ous','oso'],['ence','encia'],['ance','ancia'],['ism','ismo'],['ary','ario'],['ure','ura'],['ive','ivo'],['ly','mente']]
+  italian:[['ible','ibile'],['able','abile'],['tion','zione'],['sion','sione'],['ty','tà'],['ous','oso'],['ence','enza'],['ance','anza'],['ism','ismo'],['ary','ario'],['ure','ura'],['ive','ivo'],['ly','mente']],
+  spanish:[['tion','ción'],['ty','dad'],['ous','oso'],['ence','encia'],['ance','ancia'],['ism','ismo'],['ary','ario'],['ure','ura'],['ive','ivo'],['ly','mente']],
+  german:[['ity','ität'],['ism','ismus'],['ish','isch'],['ic','isch']],
+  dutch:[['tion','tie'],['ity','iteit'],['ism','isme'],['ish','isch']]
 };
 // target-suffix → English-suffix cognate bridges (verified against the gloss)
 const DIAG_COG={
   italian:[['zione','tion'],['sione','sion'],['ibile','ible'],['abile','able'],['mente','ly'],['enza','ence'],['anza','ance'],['ista','ist'],['ismo','ism'],['ario','ary'],['ura','ure'],['ente','ent'],['ante','ant'],['ivo','ive'],['iva','ive'],['ico','ic'],['ica','ic'],['oso','ous'],['osa','ous'],['ale','al'],['tà','ty']],
-  spanish:[['ción','tion'],['sión','sion'],['ible','ible'],['able','able'],['mente','ly'],['encia','ence'],['ancia','ance'],['ista','ist'],['ismo','ism'],['ario','ary'],['ura','ure'],['ente','ent'],['ante','ant'],['ivo','ive'],['iva','ive'],['ico','ic'],['ica','ic'],['oso','ous'],['osa','ous'],['dad','ty'],['tad','ty'],['al','al']]
+  spanish:[['ción','tion'],['sión','sion'],['ible','ible'],['able','able'],['mente','ly'],['encia','ence'],['ancia','ance'],['ista','ist'],['ismo','ism'],['ario','ary'],['ura','ure'],['ente','ent'],['ante','ant'],['ivo','ive'],['iva','ive'],['ico','ic'],['ica','ic'],['oso','ous'],['osa','ous'],['dad','ty'],['tad','ty'],['al','al']],
+  german:[['tion','tion'],['tät','ty'],['ismus','ism'],['isch','ish'],['ist','ist'],['ung','ing'],['enz','ence'],['anz','ance'],['ur','ure']],
+  dutch:[['tie','tion'],['teit','ty'],['isme','ism'],['isch','ish'],['ist','ist'],['entie','ence'],['antie','ance'],['uur','ure']]
 };
 // derivational / evaluative suffixes — shown when the base word is in the vocab
 const DIAG_DIM={

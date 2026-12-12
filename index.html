@@ -2598,7 +2598,8 @@ const DIAG_ROOTS={ italian:{
   'ferrovia':'ferro (iron) + via (road) — the iron road: railway.',
   'capolavoro':'capo (head/chief) + lavoro (work) — the chief work: masterpiece.',
   'arcobaleno':'arco (arch/bow) + baleno (flash of lightning) — the flash-bow: rainbow.',
-  'pomodoro':'pomo d’oro — “golden apple”: what Italians called the first (yellow) tomatoes.'
+  'pomodoro':'pomo d’oro — “golden apple”: what Italians called the first (yellow) tomatoes.',
+  'per piacere':'per (for) + piacere (the NOUN: a pleasure, a favour) — “as a favour”. Per favore and per cortesia are built exactly the same way.'
 }};
 const DIAG_MNEMO={ italian:{
   'uomo':'irregular plural: l’uomo → gli uomini.',
@@ -2608,7 +2609,8 @@ const DIAG_MNEMO={ italian:{
   'tutti':'“tutti frutti” = ALL the fruits — tutti is everyone / all (masculine or mixed).',
   'molto':'as “very” molto never changes; as “many” it agrees — molti amici, molte amiche.',
   'nessuno':'nessuno shortens like un/uno: nessun problema, nessuno studente, nessuna casa.',
-  'piacere':'backwards verb: mi piace la pizza = pizza pleases me — the thing liked is the subject.',
+  'piacere':'backwards verb: mi piace la pizza = pizza pleases me — the thing liked is the subject. Also a noun: un piacere = a pleasure/favour (per piacere).',
+  'piace':'piace = “it pleases”, the lui/lei form of piacere: mi piace = it pleases me = I like it (plural: mi piacciono).',
   'bello':'before its noun bello copies the article il/lo/l’/la: bel libro, bello studente, bell’amico, bella casa.',
   'buono':'before its noun buono works like un/uno/una: buon giorno, buono studente, buona sera.',
   'quello':'quello copies the article: quel libro, quello studente, quell’amico, quella casa.',
@@ -2689,9 +2691,9 @@ function diagCause(lang, typed, correct, glossE, map){
       if(!rel){
         const wset=s=>new Set(foldTxt(s||'').split(/[^a-z]+/).filter(x=>x.length>=3&&!['the','and','you','for','with','that','your'].includes(x)));
         const A=wset(other.e), hit=[...wset(glossE)].find(x=>A.has(x));
-        if(hit) rel=`The meanings overlap (“${hit}”) — the quiz wanted the word glossed “${glossE}”.`;
+        if(hit) rel=`The meanings overlap (“${hit}”) — near-synonyms, separate entries.`;
       }
-      return `That’s a real word too — “${other.t}” means “${other.e}”. The asked word is “${correct}”. ${rel}`.trim();
+      return `That’s a real word too — “${other.t}” means “${other.e}”. ${rel}`.trim();
     }
   }
   for(const [en,it] of (DIAG_SUF[lang]||[])){

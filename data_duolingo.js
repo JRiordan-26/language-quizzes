@@ -8519,7 +8519,7 @@ window.QUIZ_DUO_LIST.push({ lang: "italian", course: { id: "duo_it", title: "Duo
     {"t": "la marca", "e": "brand"},
     {"t": "mille", "e": "one thousand / a thousand"},
     {"t": "la moneta", "e": "coin"},
-    {"t": "per piacere", "e": "please (slightly softer: by pleasure)"},
+    {"t": "per piacere", "e": "please (slightly softer; literally: as a favour)"},
     {"t": "la scrivania", "e": "desk (writing desk)"},
     {"t": "tante", "e": "many (feminine)"},
     {"t": "tanti", "e": "many (masculine)"},

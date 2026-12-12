@@ -2618,7 +2618,8 @@ const DIAG_MNEMO={ italian:{
   'stare':'stare = states & health (sto bene); essere = identity (sono avvocato).',
   'sapere':'sapere = know facts / how-to; conoscere = know people & places.',
   'cornetto':'corno + -etto = “little horn” — the croissant’s shape.',
-  'chitarra':'CHI = “kee” (H makes C hard: chiesa, chiave). Chitarra and guitar are the same Greek word kithára — Spanish turned the K into G before passing it to English.'
+  'chitarra':'CHI = “kee” (H makes C hard: chiesa, chiave). Chitarra and guitar are the same Greek word kithára — Spanish turned the K into G before passing it to English.',
+  'anche':'anche + io → anch’io “me too” — elision: the final vowel drops before a vowel (dov’è, com’è, un’amica). Bare “also” is anche.'
 }};
 // split "il libro" → ['il','libro'] using the language's own article list
 function diagArtSplit(lang, s){
@@ -2682,7 +2683,13 @@ function diagCause(lang, typed, correct, glossE, map){
     const other=map.get(tf);
     if(other && other.e){
       let rel='';
-      if((lang==='italian'||lang==='spanish') && tf.length>1 && cf.length>1 && tf.slice(0,-1)===cf.slice(0,-1)){
+      const eShort=e=>String(e||'').split('(')[0].split('/')[0].trim();
+      // elision fusion: anch'io = anche + io — one word literally contains the other
+      const elide=(aRaw,bFold)=>{ const m=String(aRaw||'').split(/['’]/); if(m.length===2&&m[0]&&m[1]){ const L=foldTxt(m[0]); if(L&&bFold.startsWith(L)&&bFold.length-L.length<=1) return m[1]; } return null; };
+      let ex;
+      if((ex=elide(T[1],cf))) rel=`Your word is a fusion built ON the answer: ${T[1]} = ${C[1]} + ${ex} (the final vowel elides before a vowel) — that pins it to “${eShort(other.e)}”, while plain “${glossE}” is just ${correct}.`;
+      else if((ex=elide(C[1],tf))) rel=`The asked form is a fusion: ${C[1]} = ${T[1]} + ${ex} (final vowel elided before a vowel) — your bare word means only “${eShort(other.e)}”.`;
+      if(!rel && (lang==='italian'||lang==='spanish') && tf.length>1 && cf.length>1 && tf.slice(0,-1)===cf.slice(0,-1)){
         const te=tf.slice(-1), ce=cf.slice(-1);
         if((te==='o'&&ce==='a')||(te==='a'&&ce==='o')) rel=`Same word, different gender: “-o” is the masculine form, “-a” the feminine — the gloss asked for ${ce==='a'?'the feminine':'the masculine'}.`;
         else if((te==='i'&&ce==='e')||(te==='e'&&ce==='i')) rel=`Same word in the plural: “-i” masculine/mixed, “-e” feminine — here it’s ${ce==='e'?'a feminine':'a masculine/mixed'} group.`;
